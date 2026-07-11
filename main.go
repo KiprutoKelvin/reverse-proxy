@@ -14,6 +14,8 @@ import (
 	"bufio"
 	"log"
 	"net"
+	"net/textproto"
+	"strconv"
 	"strings"
 )
 
@@ -39,6 +41,7 @@ type Request struct {
 	path    string
 	version string
 	headers map[string][]string
+	body    []byte
 }
 
 func handleConnection(conn net.Conn) *Request {
@@ -86,7 +89,7 @@ func handleConnection(conn net.Conn) *Request {
 		// key : value
 		colonIndex := strings.Index(headerLine, ":")
 		headerKey := strings.TrimSpace(headerLine[:colonIndex])
-		headerValue := strings.TrimSpace(headerLine[colonIndex+1:])
+		headerValue := textproto.CanonicalMIMEHeaderKey(headerKey)
 
 		headers[headerKey] = append(headers[headerKey], headerValue)
 
@@ -96,6 +99,28 @@ func handleConnection(conn net.Conn) *Request {
 	// sample response to client
 	responseBytes := []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!")
 	conn.Write(responseBytes)
+
+	// parse the incoming body associated with the request
+	if cl, ok := req.headers["Content-Length"]; ok {
+		// cl is a slice of strings, we need to convert it to an int
+		contentLength, err := strconv.Atoi(cl[0])
+		if err := nil {
+			// something
+		}
+
+		if contentLength > 0 {
+			bodyBytes := make([]byte, contentLength)
+
+			_, err := reader.Read(bodyBytes)
+
+			if err != nil {
+				log.Fatal("...Went Wrong")
+				return nil
+			}
+
+			req.body = bodyBytes
+		}
+	}
 
 	return &req
 }
