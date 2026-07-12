@@ -96,15 +96,12 @@ func handleConnection(conn net.Conn) *Request {
 	}
 
 	req.headers = headers
-	// sample response to client
-	responseBytes := []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!")
-	conn.Write(responseBytes)
 
 	// parse the incoming body associated with the request
 	if cl, ok := req.headers["Content-Length"]; ok {
 		// cl is a slice of strings, we need to convert it to an int
 		contentLength, err := strconv.Atoi(cl[0])
-		if err := nil {
+		if err != nil {
 			// something
 		}
 
@@ -121,6 +118,12 @@ func handleConnection(conn net.Conn) *Request {
 			req.body = bodyBytes
 		}
 	}
+
+	log.Println(req)
+
+	// sample response to client
+	responseBytes := []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!\n")
+	conn.Write(responseBytes)
 
 	return &req
 }
