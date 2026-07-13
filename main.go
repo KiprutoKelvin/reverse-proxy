@@ -12,6 +12,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -34,7 +36,6 @@ func main() {
 
 		go handleConnection(conn)
 	}
-
 }
 
 type Request struct {
@@ -87,7 +88,6 @@ func handleConnection(conn net.Conn) *Request {
 			continue // Skip malformed headers safely
 		}
 
-		// Fix: Use the canonical key for the map index, but store the actual value!
 		headerKey := textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(headerLine[:colonIndex]))
 		headerValue := strings.TrimSpace(headerLine[colonIndex+1:])
 
@@ -96,11 +96,7 @@ func handleConnection(conn net.Conn) *Request {
 
 	req.headers = headers
 
-	// 3. Send sample response to client
-	responseBytes := []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!\n")
-	conn.Write(responseBytes)
-
-	// 4. Parse the incoming body using the corrected header lookup
+	// 3. Parse the incoming body BEFORE sending it upstream
 	if cl, ok := req.headers["Content-Length"]; ok && len(cl) > 0 {
 		contentLength, err := strconv.Atoi(cl[0])
 		if err != nil {
@@ -110,7 +106,6 @@ func handleConnection(conn net.Conn) *Request {
 
 		if contentLength > 0 {
 			bodyBytes := make([]byte, contentLength)
-			// ReadFull ensures we block until we get exactly contentLength bytes
 			_, err := io.ReadFull(reader, bodyBytes)
 			if err != nil {
 				log.Printf("Error reading body: %v", err)
@@ -123,5 +118,35 @@ func handleConnection(conn net.Conn) *Request {
 
 	log.Println(req)
 
+	// 4. Connect to backend, serialize the entire request, and forward it
+	upstream, err := net.Dial("tcp", "localhost:3001")
+	if err != nil {
+		conn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 11\r\n\r\nBad Gateway"))
+		log.Printf("Failed to connect to backend: %v", err)
+		return &req
+	}
+	defer upstream.Close()
+
+	// Forward serialized request bytes
+	upstream.Write(serialize(&req))
+
+	// Pipe the backend response right back to the client
+	io.Copy(conn, upstream)
+
 	return &req
+}
+
+func serialize(req *Request) []byte {
+	var buf bytes.Buffer
+
+	fmt.Fprintf(&buf, "%s %s %s\r\n", req.method, req.path, req.version)
+	for name, values := range req.headers {
+		for _, value := range values {
+			fmt.Fprintf(&buf, "%s: %s\r\n", name, value)
+		}
+	}
+	buf.WriteString("\r\n")
+	buf.Write(req.body)
+
+	return buf.Bytes()
 }
