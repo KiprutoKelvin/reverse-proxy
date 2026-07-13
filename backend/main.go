@@ -7,7 +7,7 @@ import (
 
 func main() {
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, "Hello World from  the backend you made a %s request and the path was %s", r.Method, r.URL.Path)
+		fmt.Fprintf(w, "Hello World from the backend you made a %s request and the path was %s", r.Method, r.URL.Path)
 	})
 
 	addr := ":3001"
