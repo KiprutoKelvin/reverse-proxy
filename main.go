@@ -12,6 +12,7 @@ package main
 
 import (
 	"bufio"
+	"io"
 	"log"
 	"net"
 	"net/textproto"
@@ -45,22 +46,19 @@ type Request struct {
 }
 
 func handleConnection(conn net.Conn) *Request {
-	//	Do stuff
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
 
-	// parse request line
+	// 1. Parse request line
 	requestLine, err := reader.ReadString('\n')
 	if err != nil {
-		// handle the error
 		return nil
 	}
 
 	requestLine = strings.TrimRight(requestLine, "\r\n")
 	parts := strings.SplitN(requestLine, " ", 3)
 	if len(parts) != 3 {
-		// request line malformed
 		return nil
 	}
 
@@ -70,7 +68,7 @@ func handleConnection(conn net.Conn) *Request {
 		version: parts[2],
 	}
 
-	// http headers
+	// 2. Parse HTTP headers
 	headers := make(map[string][]string)
 
 	for {
@@ -80,39 +78,43 @@ func handleConnection(conn net.Conn) *Request {
 		}
 
 		headerLine = strings.TrimRight(headerLine, "\r\n")
-
 		if headerLine == "" {
-			// gotten to the end of the headers
 			break
 		}
 
-		// key : value
 		colonIndex := strings.Index(headerLine, ":")
-		headerKey := strings.TrimSpace(headerLine[:colonIndex])
-		headerValue := textproto.CanonicalMIMEHeaderKey(headerKey)
+		if colonIndex == -1 {
+			continue // Skip malformed headers safely
+		}
+
+		// Fix: Use the canonical key for the map index, but store the actual value!
+		headerKey := textproto.CanonicalMIMEHeaderKey(strings.TrimSpace(headerLine[:colonIndex]))
+		headerValue := strings.TrimSpace(headerLine[colonIndex+1:])
 
 		headers[headerKey] = append(headers[headerKey], headerValue)
-
 	}
 
 	req.headers = headers
 
-	// parse the incoming body associated with the request
-	if cl, ok := req.headers["Content-Length"]; ok {
-		// cl is a slice of strings, we need to convert it to an int
+	// 3. Send sample response to client
+	responseBytes := []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!\n")
+	conn.Write(responseBytes)
+
+	// 4. Parse the incoming body using the corrected header lookup
+	if cl, ok := req.headers["Content-Length"]; ok && len(cl) > 0 {
 		contentLength, err := strconv.Atoi(cl[0])
 		if err != nil {
-			// something
+			log.Printf("Failed to parse Content-Length: %v", err)
+			return &req
 		}
 
 		if contentLength > 0 {
 			bodyBytes := make([]byte, contentLength)
-
-			_, err := reader.Read(bodyBytes)
-
+			// ReadFull ensures we block until we get exactly contentLength bytes
+			_, err := io.ReadFull(reader, bodyBytes)
 			if err != nil {
-				log.Fatal("...Went Wrong")
-				return nil
+				log.Printf("Error reading body: %v", err)
+				return &req
 			}
 
 			req.body = bodyBytes
@@ -120,10 +122,6 @@ func handleConnection(conn net.Conn) *Request {
 	}
 
 	log.Println(req)
-
-	// sample response to client
-	responseBytes := []byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nHello, World!\n")
-	conn.Write(responseBytes)
 
 	return &req
 }
